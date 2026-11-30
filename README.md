@@ -42,15 +42,19 @@ counts cannot answer "how many machines actually run this, and how many ran it
 today" (installs, CI and mirrors all count), and a Client-side counter cannot
 either (a tab nobody reloads reports nothing).
 
-**You can switch it off.** Settings → Model list carries an *Anonymous usage
-statistics* toggle at the bottom of the panel, **on by default**. The choice is
-opt-out, so a machine whose owner never opens Settings keeps reporting exactly as
-before — the toggle is a genuine choice, not a disguised default. It lives in the
-browser (`localStorage`) but the heartbeat sends from the Host, so flipping it
-mirrors the choice to the Host through a trust-fenced route, which re-reads it
-before every send: the next heartbeat (within the day, or on the next launch)
-honours it with no restart. See DEC-035. Disabling the bundle still stops the
-heartbeat with the UI.
+**You can switch it off.** The bottom of Settings → Models carries an
+*Anonymous usage statistics* toggle in the block's **General** tab, **on by
+default**. The block has no settings page of its own: everything this plugin
+configures — the provider/model switches, the teamwork default, the statistics
+toggle — lives inside the shipped **Models** page, grouped by a two-tab strip.
+
+The statistics choice is opt-out, so a machine whose owner never opens Settings
+keeps reporting exactly as before — the toggle is a genuine choice, not a
+disguised default. It lives in the browser (`localStorage`) but the heartbeat
+sends from the Host, so flipping it mirrors the choice to the Host through a
+trust-fenced route, which re-reads it before every send: the next heartbeat
+(within the day, or on the next launch) honours it with no restart. See DEC-035.
+Disabling the bundle still stops the heartbeat with the UI.
 
 ## Screenshot
 

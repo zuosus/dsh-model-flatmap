@@ -1341,21 +1341,23 @@ test('apply registers the seat at a negative priority so it shadows the native p
   runtime.reset()
   const { ctx, dictionaryRegistrations, seat } = makeCtx()
   bundle.apply(ctx)
-  // TWO dictionaries by design: the panel's own (a per-generation namespace)
-  // and the Settings section's (a fixed namespace, because the settings shell
-  // re-reads its nav label thunk across generations).
+  // TWO dictionaries by design: the panel's own and the Settings block's. Both
+  // are minted per generation, because the locale registry still holds a
+  // namespace after its disposer runs, so a fixed id would throw on reload.
   assert.equal(dictionaryRegistrations.length, 2)
   const panelDict = dictionaryRegistrations.find(entry => /^modelFlatmap-/.test(entry.ns))
   assert.ok(panelDict, 'the panel dictionary is registered')
   // The namespace is minted per generation so re-registration cannot collide.
   assert.match(panelDict.ns, /^modelFlatmap-/)
-  // The settings dictionary is minted per generation too, for the same
-  // re-registration reason as the panel's: a fixed id would throw on reload.
   const settingsDict = dictionaryRegistrations.find(entry => /^modelFlatmapSettings-/.test(entry.ns))
   assert.ok(settingsDict, 'the settings dictionary has its own namespace')
   assert.notEqual(settingsDict.ns, panelDict.ns, 'and it is not the panel namespace')
-  assert.equal(typeof settingsDict.dicts.zh.nav, 'string')
-  assert.equal(typeof settingsDict.dicts.en.nav, 'string')
+  // The block draws its own heading and tab strip, so the copy it needs is the
+  // block's, not a navigation label.
+  assert.equal(typeof settingsDict.dicts.zh.title, 'string')
+  assert.equal(typeof settingsDict.dicts.en.title, 'string')
+  assert.equal(typeof settingsDict.dicts.zh['tabs.visibility'], 'string')
+  assert.equal(typeof settingsDict.dicts.en['tabs.visibility'], 'string')
   const registeredSeat = seat()
   assert.ok(registeredSeat, 'the seat registration happened')
   assert.equal(registeredSeat.registration.priority, -1)
@@ -3863,7 +3865,7 @@ test('a foreign plugin holding the seat does not count as the native picker', ()
     // The Settings notice must read the SAME verdict, so the explanation appears
     // precisely where the button greys out — through real slot assembly, not a
     // hand-written snapshot.
-    const section = registered.find(entry => entry.registration?.name === 'settings.section')
+    const section = registered.find(entry => entry.registration?.name === 'settings.models.footer')
     const health = section.registration.inject().seatHealth.getSnapshot()
     assert.equal(health.nativeAvailable, false,
       'the Settings verdict agrees with the footer button')
@@ -4699,7 +4701,7 @@ test('apply subscribes the settings catalogue to the events that invalidate it',
 
     // The section still registers when the Host forwards no events at all:
     // losing freshness must never cost the page.
-    assert.ok(registered.some(entry => entry.registration?.name === 'settings.section'),
+    assert.ok(registered.some(entry => entry.registration?.name === 'settings.models.footer'),
       'the section is registered with the subscription in place')
   } finally {
     delete globalThis.localStorage
@@ -5300,8 +5302,8 @@ test('the settings section injects the global mark store into its face', () => {
   runtime.reset()
   const { ctx, registered } = makeCtx()
   bundle.apply(ctx)
-  const entry = registered.find(item => item.registration?.name === 'settings.section')
-  assert.ok(entry, 'the section registered itself')
+  const entry = registered.find(item => item.registration?.name === 'settings.models.footer')
+  assert.ok(entry, 'the block registered itself')
   const face = entry.registration.inject()
   assert.ok(face.insufficient, 'the face carries the balance store')
   for (const method of ['subscribe', 'getSnapshot', 'refresh']) {
@@ -5316,7 +5318,7 @@ test('every copy key the settings section renders exists in both languages', () 
   // dotted identifier.
   const dict = bundle.__test.settingsDict
   for (const locale of ['zh', 'en']) {
-    for (const key of ['nav', 'title', 'intro', 'empty', 'models', 'visibleCount', 'allOff', 'expand', 'collapse', 'providerToggle', 'modelToggle', 'note', 'provider.account', 'alias.editLabel', 'alias.renamedLabel', 'alias.field', 'alias.original', 'alias.keyboard', 'alias.save', 'alias.cancel', 'alias.reset', 'alias.duplicate', 'noCredit', 'allNoCredit', 'noCreditHint']) {
+    for (const key of ['title', 'summary', 'tabs.label', 'tabs.visibility', 'tabs.general', 'intro', 'empty', 'models', 'visibleCount', 'allOff', 'expand', 'collapse', 'providerToggle', 'modelToggle', 'note', 'provider.account', 'alias.editLabel', 'alias.renamedLabel', 'alias.field', 'alias.original', 'alias.keyboard', 'alias.save', 'alias.cancel', 'alias.reset', 'alias.duplicate', 'noCredit', 'allNoCredit', 'noCreditHint']) {
       assert.equal(typeof dict[locale][key], 'string', `${locale} declares ${key}`)
       assert.notEqual(dict[locale][key], '', `${locale} ${key} is not empty`)
     }
@@ -5414,9 +5416,124 @@ test('mirroring the telemetry choice posts to the documented Host route', async 
   assert.equal(await bundle.__test.syncTelemetryEnabled(true, undefined), false)
 })
 
-test('the settings section renders the telemetry toggle at the bottom, ON by default', async () => {
+// ---------------------------------------------------------------------------
+// The block's own tab strip.
+//
+// The footer seat is a free area INSIDE the shipped Models page, not a page of
+// its own, so the block has to group its content itself. Two tabs, the first
+// selected, both panels mounted (so `aria-controls` always resolves and a
+// half-typed rename survives a switch) and exactly one of them visible.
+// ---------------------------------------------------------------------------
+const panelOf = (tree, name) => findAll(tree, node => node?.props?.id === `dshmf-panel-${name}`)[0]
+const tabOf = (tree, name) => findAll(tree, node => node?.props?.id === `dshmf-tab-${name}`)[0]
+
+test('the Settings block draws a two-tab strip whose panels are labelled and hidden', async () => {
   runtime.reset()
-  const storage = installStorage()
+  const catalog = bundle.__test.createCatalogStore({
+    read: () => ({ modelCatalog: async () => ({ ok: true, value: { groups: catalogState().groups } }) }),
+  })
+  await catalog.load()
+  let tree
+  const props = {
+    t: key => key,
+    visibility: bundle.__test.createHiddenStore({ readStored: () => new Set() }),
+    catalog,
+    telemetry: bundle.__test.createTelemetryStore({ readStored: () => true }),
+  }
+  runtime.setRerender(() => { tree = runtime.render(bundle.__test.SettingsSection, props) })
+  tree = runtime.render(bundle.__test.SettingsSection, props)
+
+  const strip = findAll(tree, node => hasClass(node, 'dshmf-setTabs'))[0]
+  assert.ok(strip, 'the strip renders')
+  assert.equal(strip.props.role, 'tablist', 'it is a tablist, not a plain button row')
+  assert.equal(strip.props['aria-label'], 'tabs.label', 'and it is named through its own copy')
+
+  const visibilityTab = tabOf(tree, 'visibility')
+  const generalTab = tabOf(tree, 'general')
+  for (const [tab, name] of [[visibilityTab, 'visibility'], [generalTab, 'general']]) {
+    assert.equal(tab.props.role, 'tab', `${name} is a tab`)
+    assert.equal(tab.props['aria-controls'], `dshmf-panel-${name}`, `${name} controls its panel`)
+    assert.equal(tab.props.type, 'button', `${name} is a real button`)
+  }
+  // The model list is what the block is FOR, so its tab is the default.
+  assert.equal(visibilityTab.props['aria-selected'], true, 'Visibility is selected by default')
+  assert.equal(generalTab.props['aria-selected'], false, 'General is not')
+  // Roving tabindex: the strip is one tab stop, and the arrows move within it.
+  assert.equal(visibilityTab.props.tabIndex, 0, 'the selected tab is the tab stop')
+  assert.equal(generalTab.props.tabIndex, -1, 'the other one is skipped')
+
+  // Both panels are mounted and carry the roving association back to their tab.
+  const visibilityPanel = panelOf(tree, 'visibility')
+  const generalPanel = panelOf(tree, 'general')
+  assert.ok(visibilityPanel && generalPanel, 'both panels render')
+  for (const [panel, name] of [[visibilityPanel, 'visibility'], [generalPanel, 'general']]) {
+    assert.equal(panel.props.role, 'tabpanel', `${name} panel is a tabpanel`)
+    assert.equal(panel.props['aria-labelledby'], `dshmf-tab-${name}`, `${name} panel is labelled by its tab`)
+  }
+  assert.equal(visibilityPanel.props.hidden, false, 'the selected panel is visible')
+  assert.equal(generalPanel.props.hidden, true, 'the other one is hidden, not unmounted')
+
+  // Clicking the second tab moves the selection and swaps which panel shows.
+  generalTab.props.onClick()
+  tree = runtime.render(bundle.__test.SettingsSection, props)
+  assert.equal(tabOf(tree, 'general').props['aria-selected'], true, 'the click selected General')
+  assert.equal(tabOf(tree, 'visibility').props['aria-selected'], false, 'and deselected Visibility')
+  assert.equal(panelOf(tree, 'general').props.hidden, false, 'the General panel is now visible')
+  assert.equal(panelOf(tree, 'visibility').props.hidden, true, 'and Visibility is hidden')
+
+  // The list belongs to the visibility panel; the band controls do not.
+  assert.ok(findAll(panelOf(tree, 'visibility'), node => hasClass(node, 'dshmf-setList')).length === 1,
+    'the model list lives in the Visibility panel')
+  assert.equal(findAll(panelOf(tree, 'general'), node => hasClass(node, 'dshmf-setList')).length, 0,
+    'and never in the General one')
+  assert.ok(findAll(panelOf(tree, 'general'), node => hasClass(node, 'dshmf-setTeamDefault')).length === 1,
+    'the teamwork default lives in the General panel')
+})
+
+test('the tab strip takes arrow, Home and End keys and follows focus', async () => {
+  runtime.reset()
+  const catalog = bundle.__test.createCatalogStore({
+    read: () => ({ modelCatalog: async () => ({ ok: true, value: { groups: catalogState().groups } }) }),
+  })
+  await catalog.load()
+  const props = {
+    t: key => key,
+    visibility: bundle.__test.createHiddenStore({ readStored: () => new Set() }),
+    catalog,
+  }
+  let tree
+  runtime.setRerender(() => { tree = runtime.render(bundle.__test.SettingsSection, props) })
+  tree = runtime.render(bundle.__test.SettingsSection, props)
+  const press = k => {
+    let prevented = false
+    findAll(tree, node => hasClass(node, 'dshmf-setTabs'))[0]
+      .props.onKeyDown({ key: k, preventDefault: () => { prevented = true } })
+    tree = runtime.render(bundle.__test.SettingsSection, props)
+    return prevented
+  }
+  const selected = () => tabOf(tree, 'visibility').props['aria-selected'] === true ? 'visibility' : 'general'
+
+  assert.equal(selected(), 'visibility', 'the first tab starts selected')
+  // Automatic activation: the arrows SELECT, so a keyboard user needs no Enter.
+  assert.equal(press('ArrowRight'), true, 'a handled key is consumed')
+  assert.equal(selected(), 'general', 'ArrowRight moves to the next tab')
+  press('ArrowRight')
+  assert.equal(selected(), 'visibility', 'and wraps at the end')
+  press('ArrowLeft')
+  assert.equal(selected(), 'general', 'ArrowLeft moves back')
+  press('ArrowLeft')
+  assert.equal(selected(), 'visibility', 'wrapping at the start too')
+  press('End')
+  assert.equal(selected(), 'general', 'End jumps to the last tab')
+  press('Home')
+  assert.equal(selected(), 'visibility', 'Home returns to the first')
+  // An unrelated key is left to the browser.
+  assert.equal(press('a'), false, 'a letter is not intercepted')
+})
+
+test('the General tab carries the telemetry toggle, ON by default', async () => {
+  runtime.reset()
+  installStorage()
   const face = bundle.__test.createTelemetryStore({ readStored: () => true, writeStored: () => {} })
   const catalog = bundle.__test.createCatalogStore({
     read: () => ({ modelCatalog: async () => ({ ok: true, value: { groups: catalogState().groups } }) }),
@@ -5425,22 +5542,25 @@ test('the settings section renders the telemetry toggle at the bottom, ON by def
   const props = { t: key => key, visibility: bundle.__test.createHiddenStore({ readStored: () => new Set() }), catalog, telemetry: face }
   let tree = runtime.render(bundle.__test.SettingsSection, props)
   try {
-    // The band exists, sits AFTER the model list, and carries exactly one switch.
-    const band = findAll(tree, node => hasClass(node, 'dshmf-setTelemetry'))
-    assert.equal(band.length, 1, 'the telemetry band renders')
-    const listIndex = tree.children.findIndex(node => hasClass(node, 'dshmf-setList'))
-    const bandIndex = tree.children.indexOf(band[0])
-    assert.ok(bandIndex > listIndex, 'the telemetry band is at the BOTTOM, after the model list')
+    // The toggle lives in the SECOND tab, so it is reachable only after that
+    // tab is selected; nothing about it depends on the model list above.
+    assert.equal(findAll(tree, node => hasClass(node, 'dshmf-setTelemetry')).length, 1,
+      'the band is mounted even while its panel is hidden')
+    const general = findAll(tree, node => node?.props?.id === 'dshmf-panel-general')[0]
+    assert.ok(general, 'the General panel resolves')
     // The toggle reports the opt-out default: ON. The hook runtime does not
     // invoke child components, so the Switch NODE carries `checked` (its own
     // prop), not the rendered `aria-checked`.
-    const toggle = findAll(band[0], node => node?.type === bundle.__test.Switch)[0]
+    const toggle = findAll(findAll(general, node => hasClass(node, 'dshmf-setTelemetry'))[0],
+      node => node?.type === bundle.__test.Switch)[0]
     assert.notEqual(toggle, undefined, 'the band carries a switch')
     assert.equal(toggle.props.checked, true, 'the toggle is ON by default')
     // Flipping it drives the store, which is what the Host mirror reads.
     toggle.props.onChange(false)
     tree = runtime.render(bundle.__test.SettingsSection, props)
-    const flipped = findAll(findAll(tree, node => hasClass(node, 'dshmf-setTelemetry'))[0], node => node?.type === bundle.__test.Switch)[0]
+    const flipped = findAll(findAll(findAll(tree, node => node?.props?.id === 'dshmf-panel-general')[0],
+      node => hasClass(node, 'dshmf-setTelemetry'))[0],
+      node => node?.type === bundle.__test.Switch)[0]
     assert.equal(flipped.props.checked, false, 'the toggle turned off')
   } finally {
     delete globalThis.localStorage
@@ -5563,10 +5683,16 @@ test('the settings section renders the teamwork-default toggle above telemetry',
     tree = runtime.render(bundle.__test.SettingsSection, props)
     const band = findAll(tree, node => hasClass(node, 'dshmf-setTeamDefault'))[0]
     assert.ok(band, 'the team-default band renders')
-    const listIndex = tree.children.findIndex(node => hasClass(node, 'dshmf-setList'))
-    const teamIndex = tree.children.indexOf(band)
-    const teleIndex = tree.children.findIndex(node => hasClass(node, 'dshmf-setTelemetry'))
-    assert.ok(teamIndex > listIndex && teleIndex > teamIndex, 'team default sits after the list, above telemetry')
+    // Both band controls live in the General panel, the teamwork default first:
+    // it is a preference about new sessions, and the telemetry toggle closes
+    // the panel as the plugin's one outbound request.
+    const general = findAll(tree, node => node?.props?.id === 'dshmf-panel-general')[0]
+    assert.ok(general, 'the General panel renders')
+    const teamIndex = general.children.indexOf(band)
+    const teleIndex = general.children.findIndex(node => hasClass(node, 'dshmf-setTelemetry'))
+    assert.ok(teamIndex >= 0 && teleIndex > teamIndex, 'team default sits above telemetry inside General')
+    assert.equal(findAll(general, node => hasClass(node, 'dshmf-setList')).length, 0,
+      'and neither band is mixed into the model list')
     const toggle = findAll(band, node => node?.type === bundle.__test.Switch)[0]
     assert.ok(toggle, 'the band carries a switch')
     assert.equal(toggle.props.checked, false, 'the default is OFF')
@@ -5679,132 +5805,46 @@ test('the settings section renders no raw translation keys', async () => {
   }
 })
 
-test('apply registers a Settings section with its own id, label and face', () => {
+test('apply takes the Models page footer seat and adds no Settings page of its own', () => {
   runtime.reset()
   const { ctx, registered } = makeCtx()
   bundle.apply(ctx)
-  const entry = registered.find(item => item.registration?.name === 'settings.section')
-  assert.ok(entry, 'the settings section is registered')
+  // The block lives INSIDE the shipped Models page, so it must not add a
+  // navigation entry: one registration covers the whole surface, and the
+  // Settings rail keeps exactly one model-related entry.
+  assert.equal(
+    registered.some(item => item.registration?.name === 'settings.section'),
+    false,
+    'no separate settings nav item',
+  )
+  const entry = registered.find(item => item.registration?.name === 'settings.models.footer')
+  assert.ok(entry, 'the Models page footer seat is taken')
   const registration = entry.registration
-  // An id of our own: reusing a shipped id would REPLACE that section.
+  // A cell id of our own: reusing a shipped id would REPLACE that cell.
   assert.equal(registration.id, 'model-flatmap')
-  assert.notEqual(['agent-presets', 'account', 'general', 'models', 'plugins'].includes(registration.id), true,
-    'the id does not collide with a shipped section')
-  // A thunk, not a string: the shell re-reads it on every locale revision.
-  assert.equal(typeof registration.label, 'function')
-  assert.equal(typeof registration.label(), 'string')
-  assert.notEqual(registration.label(), '')
-  // The section is a LEAF: no children table, so no renderSlot is bound.
+  // A list cell projects no navigation label, so none is passed: the block
+  // draws its own heading and tab strip.
+  assert.equal(registration.label, undefined, 'a footer cell carries no nav label')
+  // The block is a LEAF: no children table, so no renderSlot is bound.
   assert.equal(registration.children, undefined)
-  // The face carries the two stores the component reads.
+  // The face carries the stores the component reads.
   const face = registration.inject()
-  assert.equal(typeof face.visibility.setVisible, 'function', 'the section can write the visibility record')
-  assert.equal(typeof face.catalog.load, 'function', 'the section can read the catalogue')
-  assert.equal(typeof face.aliases.setAlias, 'function', 'the section can write a provider name')
+  assert.equal(typeof face.visibility.setVisible, 'function', 'the block can write the visibility record')
+  assert.equal(typeof face.catalog.load, 'function', 'the block can read the catalogue')
+  assert.equal(typeof face.aliases.setAlias, 'function', 'the block can write a provider name')
   assert.equal(typeof entry.component, 'function')
 })
 
-test('settings nav icon uses the monochrome flatmap mark and survives redraws', () => {
-  const makeIcon = () => ({
-    nodeType: 1,
-    tagName: 'svg',
-    attributes: new Map(),
-    children: [],
-    parentNode: null,
-    setAttribute(name, value) { this.attributes.set(name, value) },
-    getAttribute(name) { return this.attributes.get(name) ?? null },
-    appendChild(child) { this.children.push(child); child.parentNode = this },
-  })
-  const makeShape = tagName => ({
-    tagName,
-    attributes: new Map(),
-    setAttribute(name, value) { this.attributes.set(name, value) },
-    getAttribute(name) { return this.attributes.get(name) ?? null },
-  })
-  const makeButton = (textContent, icon) => {
-    const button = {
-      nodeType: 1,
-      tagName: 'button',
-      textContent,
-      icon,
-      matches: selector => selector === 'button',
-      closest: selector => selector === 'button' ? button : null,
-      querySelector: selector => selector === 'svg' ? button.icon : null,
-      querySelectorAll: () => [],
-      replaceChild(next, previous) {
-        assert.equal(previous, button.icon)
-        previous.parentNode = null
-        next.parentNode = button
-        button.icon = next
-      },
-    }
-    icon.parentNode = button
-    return button
-  }
-  const english = makeButton('Model list', makeIcon())
-  const chinese = makeButton('模型列表', makeIcon())
-  const other = makeButton('General', makeIcon())
-  const body = {
-    nodeType: 1,
-    tagName: 'body',
-    matches: () => false,
-    closest: () => null,
-    querySelectorAll: selector => selector === 'button' ? [english, chinese, other] : [],
-  }
-  const doc = {
-    body,
-    createElementNS(namespace, tagName) {
-      assert.equal(namespace, 'http://www.w3.org/2000/svg')
-      if (tagName === 'svg') return makeIcon()
-      return makeShape(tagName)
-    },
-  }
-  let observeCallback
-  let disconnected = false
-  class Observer {
-    constructor(callback) { observeCallback = callback }
-    observe(target, options) {
-      assert.equal(target, body)
-      assert.deepEqual(options, { childList: true, subtree: true })
-    }
-    disconnect() { disconnected = true }
-  }
-
-  const dispose = bundle.__test.installSettingsNavIcon(doc, Observer)
-  for (const button of [english, chinese]) {
-    assert.equal(button.icon.getAttribute('data-dshmf-settings-list'), '1')
-    assert.equal(button.icon.getAttribute('aria-hidden'), 'true')
-    assert.equal(button.icon.getAttribute('viewBox'), '0 0 36 36')
-    assert.equal(button.icon.children.length, 7)
-    assert.equal(button.icon.children[0].tagName, 'rect')
-    assert.equal(button.icon.children[0].getAttribute('stroke'), 'currentColor')
-    assert.equal(button.icon.children[0].getAttribute('fill'), 'none')
-    for (const shape of button.icon.children.slice(1)) {
-      assert.equal(shape.tagName, 'rect')
-      assert.equal(shape.getAttribute('fill'), 'currentColor')
-    }
-    assert.equal(button.icon.children[2].getAttribute('opacity'), '.38')
-  }
-  assert.equal(other.icon.getAttribute('data-dshmf-settings-list'), null, 'other settings entries are untouched')
-
-  const restoredGear = makeIcon()
-  english.replaceChild(restoredGear, english.icon)
-  observeCallback([{ target: english, addedNodes: [restoredGear] }])
-  assert.equal(english.icon.getAttribute('data-dshmf-settings-list'), '1', 'React redraws are corrected')
-
-  dispose()
-  assert.equal(disconnected, true, 'the observer is released with the plugin effect')
-})
-
-test('a broken locale service never costs the settings section', () => {
+test('a broken locale service never costs the Settings block', () => {
   runtime.reset()
   const { ctx, registered } = makeCtx({ localeThrows: true })
   bundle.apply(ctx)
-  const entry = registered.find(item => item.registration?.name === 'settings.section')
-  assert.ok(entry, 'the section is still registered without its copy')
-  // With no usable locale service the label falls back to the literal English
-  // nav text rather than rendering a raw key or throwing.
-  assert.equal(entry.registration.label(), 'Model list')
+  // The copy arrives through a namespace, but the REGISTRATION does not depend
+  // on it: losing the dictionary costs wording, never the controls.
+  const entry = registered.find(item => item.registration?.name === 'settings.models.footer')
+  assert.ok(entry, 'the block is still registered without its copy')
+  const face = entry.registration.inject()
+  assert.equal(typeof face.visibility.setVisible, 'function', 'and its controls still resolve')
 })
 
 // ---------------------------------------------------------------------------
@@ -6783,7 +6823,7 @@ test('the repair takes the seat back from a competitor that outranks us', async 
     assert.equal(winner().registrant, 'dsh-acp-agents', 'the competitor holds the seat before repair')
 
     // Drive the REAL repair through the face the Settings page receives.
-    const section = registered.find(entry => entry.registration?.name === 'settings.section')
+    const section = registered.find(entry => entry.registration?.name === 'settings.models.footer')
     assert.ok(section, 'the settings section registered')
     const face = section.registration.inject()
     assert.equal(typeof face.repairSeat, 'function', 'the page is given the action')
@@ -6828,7 +6868,7 @@ test('the repair refuses an empty seat and asks for a reload instead', async () 
     bundle.apply(ctx)
     // Dispose our own entry so the cell is genuinely empty.
     const own = liveOf('conversation.input.model').find(entry => entry.registrant === 'dsh-model-flatmap')
-    const section = registered.find(entry => entry.registration?.name === 'settings.section')
+    const section = registered.find(entry => entry.registration?.name === 'settings.models.footer')
     const face = section.registration.inject()
     // Drop our entry behind the plugin's back, as a collision would.
     liveOf('conversation.input.model').splice(0)
@@ -6863,7 +6903,7 @@ test('a repair never leaks a second entry through the seat\'s own notification',
       },
     })
     bundle.apply(ctx)
-    const section = registered.find(entry => entry.registration?.name === 'settings.section')
+    const section = registered.find(entry => entry.registration?.name === 'settings.models.footer')
     const face = section.registration.inject()
     assert.equal(face.repairSeat().ok, true)
 

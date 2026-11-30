@@ -4,6 +4,17 @@ Project-level lessons log for the dsh-model-flatmap plugin. Append-only: new
 entries go below the marker, newest first; old entries are never rewritten.
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-053 — 2026-12-01 — 用户说的「加一个 tab」，先去看宿主座位契约里到底有没有这个能力
+
+用户要求「把插件设置搬进 Models 设置项里，用 tab 显示」。直觉答案是「Models 页有 tab 组件，加一个就行」——但**那组 SegmentedControl 是「添加 Provider」卡片私有的**，页面级 tab 座位在 `@deepseek-ai/dsh-client-ui-settings-models` 的槽位契约里根本不存在（对外只有 `provider-card` / `sign-in` / `footer` 三个）。如果照着直觉写，会得到一个「看起来在 Models 页里、实际是另一个页面」的东西，或者去改宿主 DOM。
+
+三条自查：
+
+1. **需求里的界面名词不是扩展点**：先列宿主对外声明的座位（`slot-catalog.ts` 的 `key` 全集 + 目标包的 `slot-contract.ts`），再决定「能不能」，最后才决定「像不像」。这一次的正确结论是「座位只有 footer，但分组可以自己画」——tab 条是块的**内部**结构，不需要宿主授权。
+2. **座位的能力边界要读 owner props**：`settings.models.footer` 的 `ModelsFooterOwnerProps` 只有 `children?: never`，即「给我一块地方，别的话我从自己的 inject 面拿」；而 `settings.section` 的注册项还带 `id`/`order`/`label` 并驱动导航列。选址的差别直接决定了要不要传 label、要不要留导航文案。
+3. **删掉一个入口，可能顺带删掉一条技术债**：导航条目消失后，DEC-037 那个「用 MutationObserver 替换导航图标」的补丁失去存在理由，本项目因此回到「完全不碰 Host DOM」。改功能时顺手清掉因它而存在的绕行，比留着等它腐坏便宜。
+
+顺带一条：把一个长页面改成 tab 之后，原先按 `tree.children` 下标断言顺序的测试会静默失效（面板多了一层包裹）。这类测试要改成「先定位容器，再在容器内比顺序」，否则改布局的那天它们仍然“绿”。
 ## LES-052 — 2026-11-28 — 可选服务不能「一次探测，取不到就永久放弃」；测试桩里永远现成的服务，正是这个 bug 的隐身衣
 
 `registerConfigRoute` / `registerTelemetrySettings` 在 `apply()` 里各写了一次 `ctx.get('webServer')`，取不到就 `return`。看起来是「优雅降级」，实际是**永久缺席**：插件按组合顺序挂载，只要 webServer 晚于插件挂载（重启、profile 重排、冷启动竞态都有），路由就再也不会注册，进程余生所有请求都是 404。而症状被包装成「设置没保存」——用户在设置页拨开关、看起来成功、重启后回到原值，于是怀疑的是**值**，不是**通道**。这次同一台机器上 404 与「文件被写回 false」交替出现，才让「有时好有时坏」的竞态浮出水面。

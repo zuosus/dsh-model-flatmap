@@ -385,6 +385,32 @@ html[data-ds-dark-theme] .dshmf-panel { border-color: #6B7280; }
 .dshmf-setIntro { margin: 0; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-tertiary); }
 .dshmf-setEmpty { margin: 0; padding: 16px 0; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-tertiary); }
 .dshmf-setNote { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }
+
+/* The block's own tab strip. The footer seat is a free area INSIDE the Models
+   page, not a page of its own, so the grouping has to come from here: without
+   it the two band controls read as two more providers in the list above.
+   Geometry mirrors the shipped settings control: a 30px row, 13/20 text, the
+   brand underline on the selected tab, and the shared focus ring. */
+.dshmf-setTabs { display: flex; align-items: center; gap: 2px; margin-top: 4px; border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
+.dshmf-setTab {
+  position: relative; display: inline-flex; align-items: center; height: 30px; padding: 0 10px;
+  border: none; border-radius: var(--dsw-radius-sm) var(--dsw-radius-sm) 0 0;
+  background: transparent; color: var(--dsw-alias-label-secondary);
+  font-size: 13px; line-height: 20px; font-weight: 400; cursor: pointer;
+}
+@media (hover: hover) { .dshmf-setTab[aria-selected="false"]:hover { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-label-primary); } }
+.dshmf-setTab[aria-selected="true"] { color: var(--dsw-alias-label-primary); font-weight: 500; }
+.dshmf-setTab[aria-selected="true"]::after {
+  content: ''; position: absolute; left: 8px; right: 8px; bottom: -0.5px; height: 2px;
+  border-radius: 1px; background: var(--dsw-alias-state-business-primary);
+}
+.dshmf-setTab:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+/* One panel per tab, both mounted so a focus target always exists. */
+.dshmf-setPanel { display: flex; flex-direction: column; gap: 12px; }
+.dshmf-setPanel[hidden] { display: none; }
 .dshmf-setList { display: flex; flex-direction: column; margin-top: 4px; }
 .dshmf-setProvider { border-bottom: 0.5px solid var(--dsw-alias-border-l2); }
 .dshmf-setList > .dshmf-setProvider:last-child { border-bottom: none; }
@@ -2059,8 +2085,8 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
     // A profile with a dozen connection plugins offers far more models than
     // anyone picks between, and the flat panel shows all of them at once. The
     // feature therefore records what the user has SWITCHED OFF, not what they
-    // left on, and that choice is made in the Settings panel (see the
-    // `settings.section` registration in `apply`).
+    // left on, and that choice is made in Settings → Models (see the
+    // `settings.models.footer` registration in `apply`).
     //
     // Three properties decide the shape below:
     //
@@ -3525,7 +3551,7 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
         'group.aria': '模型分组方式',
         'empty.models': '暂无可用模型',
         'empty.search': '无匹配模型',
-        'empty.hidden': '所有模型已在设置中隐藏。可在「设置 → 模型列表」中重新开启。',
+        'empty.hidden': '所有模型已在设置中隐藏。可在「设置 → 模型」页面底部重新开启。',
         'status.loading': '正在刷新模型列表…',
         'trigger.fallback': '请选择模型',
         'trigger.loading': '正在加载模型…',
@@ -3564,7 +3590,7 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
         'group.aria': 'Group models by',
         'empty.models': 'No models available',
         'empty.search': 'No matching models',
-        'empty.hidden': 'Every model is hidden in Settings. Re-enable them under Settings → Model list.',
+        'empty.hidden': 'Every model is hidden in Settings. Re-enable them at the bottom of Settings → Models.',
         'status.loading': 'Refreshing model list…',
         'trigger.fallback': 'Select model',
         'trigger.loading': 'Loading models…',
@@ -3618,8 +3644,11 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
     const SETTINGS_NS = `modelFlatmapSettings-${Math.random().toString(36).slice(2, 10)}`
     const settingsDict = {
       zh: {
-        nav: '模型列表',
-        title: '模型列表',
+        title: '平铺模型面板',
+        summary: '这些设置只作用于输入框的平铺模型面板，不影响其他插件或原生选择器。',
+        'tabs.label': '平铺模型面板设置分组',
+        'tabs.visibility': '显示内容',
+        'tabs.general': '通用',
         // The account provider has no catalog name of its own; `providerLabel`
         // asks this namespace for it, exactly as the panel's own dictionary
         // does. Without it the row would print the raw key.
@@ -3679,8 +3708,11 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
         'conflict.dismiss': '隐藏此提示',
       },
       en: {
-        nav: 'Model list',
-        title: 'Model list',
+        title: 'Flat model panel',
+        summary: 'These settings only affect the composer\u2019s flat model panel, never another plugin or the native picker.',
+        'tabs.label': 'Flat model panel settings groups',
+        'tabs.visibility': 'Visibility',
+        'tabs.general': 'General',
         'provider.account': 'DeepSeek Account',
         intro: 'Choose which providers and models appear in the flat model panel. Hidden entries are left out of the panel and of search results. Use the pencil beside a provider name to give it a different display name.',
         empty: 'The model catalogue has not loaded yet. Open the model panel once, then come back.',
@@ -3727,70 +3759,6 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
         'conflict.notRepairable': 'This plugin already holds the model seat and the flat panel works. Whether the default style is available depends on the plugin occupying that slot, so it cannot be repaired here.',
         'conflict.dismiss': 'Hide this notice',
       },
-    }
-
-    const SETTINGS_NAV_LABELS = new Set([settingsDict.zh.nav, settingsDict.en.nav])
-
-    function createSettingsListIcon(doc) {
-      const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg')
-      svg.setAttribute('viewBox', '0 0 36 36')
-      svg.setAttribute('width', '16')
-      svg.setAttribute('height', '16')
-      svg.setAttribute('aria-hidden', 'true')
-      svg.setAttribute('focusable', 'false')
-      svg.setAttribute('data-dshmf-settings-list', '1')
-      const rects = [
-        { x: '3.5', y: '6.5', width: '29', height: '23', rx: '4.5', fill: 'none', stroke: 'currentColor', 'stroke-width': '2.2' },
-        { x: '7.5', y: '11', width: '6.5', height: '6', rx: '1.6', fill: 'currentColor' },
-        { x: '14.75', y: '11', width: '6.5', height: '6', rx: '1.6', fill: 'currentColor', opacity: '.38' },
-        { x: '22', y: '11', width: '6.5', height: '6', rx: '1.6', fill: 'currentColor', opacity: '.38' },
-        { x: '7.5', y: '20', width: '6.5', height: '6', rx: '1.6', fill: 'currentColor', opacity: '.38' },
-        { x: '14.75', y: '20', width: '6.5', height: '6', rx: '1.6', fill: 'currentColor' },
-        { x: '22', y: '20', width: '6.5', height: '6', rx: '1.6', fill: 'currentColor', opacity: '.38' },
-      ]
-      for (const attributes of rects) {
-        const rect = doc.createElementNS('http://www.w3.org/2000/svg', 'rect')
-        for (const [name, value] of Object.entries(attributes)) rect.setAttribute(name, value)
-        svg.appendChild(rect)
-      }
-      return svg
-    }
-
-    function installSettingsNavIcon(doc, Observer = globalThis.MutationObserver) {
-      if (doc?.body === undefined || doc.body === null) return () => {}
-
-      const replaceIcon = button => {
-        if (typeof button?.textContent !== 'string' || !SETTINGS_NAV_LABELS.has(button.textContent.trim())) return
-        const icon = button.querySelector?.('svg')
-        if (icon === null || icon === undefined || icon.getAttribute('data-dshmf-settings-list') === '1') return
-        if (icon.parentNode !== null && icon.parentNode !== undefined) {
-          icon.parentNode.replaceChild(createSettingsListIcon(doc), icon)
-        }
-      }
-
-      const inspect = root => {
-        if (root === null || root === undefined || root.nodeType !== 1) return
-        if (typeof root.matches === 'function' && root.matches('button')) replaceIcon(root)
-        if (typeof root.closest === 'function') replaceIcon(root.closest('button'))
-        if (typeof root.querySelectorAll === 'function') {
-          for (const button of root.querySelectorAll('button')) replaceIcon(button)
-        }
-      }
-
-      inspect(doc.body)
-      if (typeof Observer !== 'function') return () => {}
-
-      const observer = new Observer(records => {
-        for (const record of records) {
-          const target = record.target?.nodeType === 1 ? record.target : record.target?.parentElement
-          if (target !== null && target !== undefined && typeof target.closest === 'function') {
-            replaceIcon(target.closest('button'))
-          }
-          for (const node of record.addedNodes ?? []) inspect(node)
-        }
-      })
-      observer.observe(doc.body, { childList: true, subtree: true })
-      return () => observer.disconnect()
     }
 
     const EMPTY_STATE = {
@@ -6273,6 +6241,70 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
         })
       }
 
+      // ---- the tab strip
+      //
+      // The block shares one page with the shipped provider list, so its own
+      // content is grouped rather than stacked: "which models do I see" and
+      // "how does the plugin behave" are different questions, and a single
+      // undivided column of two band controls under a long model list reads as
+      // one more provider. WAI-ARIA tabs with automatic activation: arrow keys
+      // move the selection AND the focus, so a keyboard user needs no Enter.
+      const TABS = ['visibility', 'general']
+      const [tab, setTab] = useState(TABS[0])
+      const tabRefs = useRef(new Map())
+      const tabId = name => `dshmf-tab-${name}`
+      const panelId = name => `dshmf-panel-${name}`
+      const selectTab = name => setTab(name)
+      const onTabKeyDown = event => {
+        const key = event?.key
+        const index = TABS.indexOf(tab)
+        let next
+        if (key === 'ArrowRight' || key === 'ArrowDown') next = (index + 1) % TABS.length
+        else if (key === 'ArrowLeft' || key === 'ArrowUp') next = (index - 1 + TABS.length) % TABS.length
+        else if (key === 'Home') next = 0
+        else if (key === 'End') next = TABS.length - 1
+        else return
+        event?.preventDefault?.()
+        const name = TABS[next]
+        selectTab(name)
+        // Focus follows the selection; the panel below is already rendered, so
+        // the target exists by the time React commits the tab update.
+        const run = () => tabRefs.current.get(name)?.focus?.()
+        if (typeof queueMicrotask === 'function') queueMicrotask(run)
+        else if (typeof setTimeout === 'function') setTimeout(run, 0)
+      }
+      const renderTabs = () => h('div', {
+        className: 'dshmf-setTabs',
+        role: 'tablist',
+        'aria-label': translate('tabs.label'),
+        onKeyDown: onTabKeyDown,
+      }, ...TABS.map(name => h('button', {
+        type: 'button',
+        key: name,
+        id: tabId(name),
+        ref: node => {
+          if (node === null || node === undefined) tabRefs.current.delete(name)
+          else tabRefs.current.set(name, node)
+        },
+        className: 'dshmf-setTab',
+        role: 'tab',
+        'aria-selected': tab === name,
+        'aria-controls': panelId(name),
+        // Roving tabindex: the strip is ONE tab stop, and the arrow keys move
+        // within it. Without this, Tab would walk through every tab.
+        tabIndex: tab === name ? 0 : -1,
+        onClick: () => selectTab(name),
+      }, translate(`tabs.${name}`))))
+      const renderPanel = (name, ...children) => h('div', {
+        className: 'dshmf-setPanel',
+        id: panelId(name),
+        role: 'tabpanel',
+        'aria-labelledby': tabId(name),
+        // Both panels stay mounted so `aria-controls` always resolves and a
+        // half-typed rename survives a tab switch; `hidden` is the toggle.
+        hidden: tab !== name,
+      }, ...children)
+
       const translate = typeof t === 'function' ? t : key => key
       const fillText = (key, values) => {
         const template = String(translate(key))
@@ -6744,46 +6776,49 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
       })()
 
       const nothingLoaded = groups.length === 0
+      // The seat-conflict notice stays OUTSIDE the tab panels: it reports the
+      // composer control this whole block configures, so hiding it behind a tab
+      // would hide exactly the paragraph a user needs when the picker is gone.
       return h('div', { className: 'dshmf-setSection' },
         h('h2', { className: 'dshmf-setTitle' }, translate('title')),
-        // The notice sits directly under the title: it is about the composer
-        // this page configures, and it must be the first thing read when the
-        // model control is broken.
+        h('p', { className: 'dshmf-setIntro' }, translate('summary')),
         dismissed ? null : conflictCard,
-        h('p', { className: 'dshmf-setIntro' }, translate('intro')),
-        nothingLoaded
-          ? h('p', { className: 'dshmf-setEmpty', role: 'status' }, translate('empty'))
-          : h('div', { className: 'dshmf-setList' }, ...rows),
-        nothingLoaded ? null : h('p', { className: 'dshmf-setNote' }, translate('note')),
-        // The teamwork DEFAULT sits above the telemetry band at the bottom of
-        // the panel: it is a preference about new sessions, distinct from the
-        // per-Session switch in the model panel. The description says so in
-        // both languages so nobody expects this to flip the open conversation.
-        h('div', { className: 'dshmf-setTeamDefault' },
-          h('div', { className: 'dshmf-setTeamDefaultRow' },
-            h('span', { className: 'dshmf-setTeamDefaultText' },
-              h('span', { className: 'dshmf-setTeamDefaultTitle' }, translate('teamDefault.title')),
-              h('span', { className: 'dshmf-setTeamDefaultDesc' }, translate('teamDefault.desc'))),
-            h(Switch, {
-              checked: teamDefaultOn === true,
-              className: 'dshmf-switchTeamDefault',
-              label: translate('teamDefault.toggle'),
-              onChange: next => teamDefaultFace.setEnabled(next),
-            }))),        // The telemetry toggle sits at the BOTTOM of the panel, after the model
-        // list, as its own divided band: it governs the whole plugin's one
-        // network request, not any single provider or model, so it does not
-        // belong inside the list.
-        h('div', { className: 'dshmf-setTelemetry' },
-          h('div', { className: 'dshmf-setTelemetryRow' },
-            h('span', { className: 'dshmf-setTelemetryText' },
-              h('span', { className: 'dshmf-setTelemetryTitle' }, translate('telemetry.title')),
-              h('span', { className: 'dshmf-setTelemetryDesc' }, translate('telemetry.desc'))),
-            h(Switch, {
-              checked: telemetryOn === true,
-              className: 'dshmf-switchTelemetry',
-              label: translate('telemetry.toggle'),
-              onChange: next => telemetryFace.setEnabled(next),
-            }))))
+        renderTabs(),
+        renderPanel('visibility',
+          h('p', { className: 'dshmf-setIntro' }, translate('intro')),
+          nothingLoaded
+            ? h('p', { className: 'dshmf-setEmpty', role: 'status' }, translate('empty'))
+            : h('div', { className: 'dshmf-setList' }, ...rows),
+          nothingLoaded ? null : h('p', { className: 'dshmf-setNote' }, translate('note'))),
+        renderPanel('general',
+          // The teamwork DEFAULT: a preference about new sessions, distinct from
+          // the per-Session switch in the model panel. The description says so
+          // in both languages so nobody expects this to flip the open
+          // conversation.
+          h('div', { className: 'dshmf-setTeamDefault' },
+            h('div', { className: 'dshmf-setTeamDefaultRow' },
+              h('span', { className: 'dshmf-setTeamDefaultText' },
+                h('span', { className: 'dshmf-setTeamDefaultTitle' }, translate('teamDefault.title')),
+                h('span', { className: 'dshmf-setTeamDefaultDesc' }, translate('teamDefault.desc'))),
+              h(Switch, {
+                checked: teamDefaultOn === true,
+                className: 'dshmf-switchTeamDefault',
+                label: translate('teamDefault.toggle'),
+                onChange: next => teamDefaultFace.setEnabled(next),
+              }))),
+          // The telemetry toggle: it governs the plugin's one network request,
+          // not any single provider or model, so it is not part of the list.
+          h('div', { className: 'dshmf-setTelemetry' },
+            h('div', { className: 'dshmf-setTelemetryRow' },
+              h('span', { className: 'dshmf-setTelemetryText' },
+                h('span', { className: 'dshmf-setTelemetryTitle' }, translate('telemetry.title')),
+                h('span', { className: 'dshmf-setTelemetryDesc' }, translate('telemetry.desc'))),
+              h(Switch, {
+                checked: telemetryOn === true,
+                className: 'dshmf-switchTelemetry',
+                label: translate('telemetry.toggle'),
+                onChange: next => telemetryFace.setEnabled(next),
+              })))))
     }
 
     // ---------------------------------------------------------------------
@@ -6800,7 +6835,7 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
       // Pure layout and grouping derivations plus the component itself,
       // exposed for `node --test` so grouping, filtering and the column
       // algorithm are pinned without a browser. The shell never reads this key.
-      __test: { diagnoseSeat, entryName, declaresSlot, SEAT_SLOT, NATIVE_MENU_SLOT, EMPTY_SEAT_HEALTH, SEAT_HEALTH_UNKNOWN, marqueePassGeometry, nameClippedBy, MARQUEE_DELAY, MARQUEE_PX_PER_SECOND, MARQUEE_MIN_MS, familyOf, familyRank, familyVariant: rowVariantOf, idVariantOf, matchScore, providerScore, searchTokens, revealOffset, revealSelectedRow, buildUnits, columnHeight, packColumns, planColumns, readGrouping, writeGrouping, GROUPING_KEY, GROUPING_DEFAULT, readDisplayMode, writeDisplayMode, createDisplayModeStore, DISPLAY_MODE_KEY, DISPLAY_MODE_DEFAULT, FLAT_DISPLAY_MODE, isInsufficientBalance, decideMark, eventTimeOf, foldInsufficient, foldMarkEntry, routeOfHeader, routeKeyOf, MARKS_KEY, MARKS_TTL, STRIKE_TTL, markIsLive, parseMarks, serializeMarks, readMarks, writeMarks, createMarkStore, quantizeMetric, metricChanged, METRIC_HYSTERESIS, LabelBoundary, readLabelEntry, labelSeat, labelSlotSource, LABEL_SLOT, providerLabel, MARKETPLACE_URL, openInNewTab, providerHiddenKey, modelHiddenKey, modelIsVisible, visibleGroups, createHiddenStore, ALL_VISIBLE, hiddenKeysForGroup, groupVisibility, setGroupVisible, sameKeys, migrateLegacyHidden, NO_ALIASES, createAliasStore, aliasOf, aliasFor, sanitizeAlias, ALIAS_MAX, createCatalogStore, EMPTY_CATALOG, TELEMETRY_KEY, readTelemetryEnabled, writeTelemetryEnabled, syncTelemetryEnabled, createTelemetryStore, TELEMETRY_ON, TELEMETRY_SETTINGS_PATH, CONFIG_ROUTE_PATH, parseConfigPayload, loadConfigFromHost, syncConfigToHost, createTeamDefaultStore, TEAM_DEFAULT_OFF, TEAM_DEFAULT_LEGACY_KEY, readLegacyTeamDefault, forgetLegacyTeamDefault, SETTINGS_NS, settingsDict, installSettingsNavIcon, SettingsSection, creditNotes, Switch },
+      __test: { diagnoseSeat, entryName, declaresSlot, SEAT_SLOT, NATIVE_MENU_SLOT, EMPTY_SEAT_HEALTH, SEAT_HEALTH_UNKNOWN, marqueePassGeometry, nameClippedBy, MARQUEE_DELAY, MARQUEE_PX_PER_SECOND, MARQUEE_MIN_MS, familyOf, familyRank, familyVariant: rowVariantOf, idVariantOf, matchScore, providerScore, searchTokens, revealOffset, revealSelectedRow, buildUnits, columnHeight, packColumns, planColumns, readGrouping, writeGrouping, GROUPING_KEY, GROUPING_DEFAULT, readDisplayMode, writeDisplayMode, createDisplayModeStore, DISPLAY_MODE_KEY, DISPLAY_MODE_DEFAULT, FLAT_DISPLAY_MODE, isInsufficientBalance, decideMark, eventTimeOf, foldInsufficient, foldMarkEntry, routeOfHeader, routeKeyOf, MARKS_KEY, MARKS_TTL, STRIKE_TTL, markIsLive, parseMarks, serializeMarks, readMarks, writeMarks, createMarkStore, quantizeMetric, metricChanged, METRIC_HYSTERESIS, LabelBoundary, readLabelEntry, labelSeat, labelSlotSource, LABEL_SLOT, providerLabel, MARKETPLACE_URL, openInNewTab, providerHiddenKey, modelHiddenKey, modelIsVisible, visibleGroups, createHiddenStore, ALL_VISIBLE, hiddenKeysForGroup, groupVisibility, setGroupVisible, sameKeys, migrateLegacyHidden, NO_ALIASES, createAliasStore, aliasOf, aliasFor, sanitizeAlias, ALIAS_MAX, createCatalogStore, EMPTY_CATALOG, TELEMETRY_KEY, readTelemetryEnabled, writeTelemetryEnabled, syncTelemetryEnabled, createTelemetryStore, TELEMETRY_ON, TELEMETRY_SETTINGS_PATH, CONFIG_ROUTE_PATH, parseConfigPayload, loadConfigFromHost, syncConfigToHost, createTeamDefaultStore, TEAM_DEFAULT_OFF, TEAM_DEFAULT_LEGACY_KEY, readLegacyTeamDefault, forgetLegacyTeamDefault, SETTINGS_NS, settingsDict, SettingsSection, creditNotes, Switch },
       __component: ModelFlatMap,
       __seat: Seat,
       __nativeMenuRow: NativeMenuRow,
@@ -7668,16 +7703,22 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
 
         // ---- the Settings section: which providers and models are listed
         //
-        // `settings.section` is the settings domain's own extension point: the
-        // shell renders one page per registration, with our label in its nav
-        // column. It is the right seat because the choice this page makes is a
-        // preference about the composer's model list, not a property of the
-        // plugin bundle — a bundle-config page would sit under Plugin Manager,
-        // where nobody looks for "which models do I want to see".
+        // The block lives INSIDE the shipped Models page, in the footer seat the
+        // Models section declares for plugins outside its repository:
+        // `settings.models.footer` (a plain list cell, rendered after the
+        // provider rows and the add controls). One registration, and the
+        // Settings navigation stops growing: this plugin used to add its own
+        // `settings.section` page, which put "Model list" beside "Models" as a
+        // second, easily-confused entry — the very choice it configures lives
+        // in the composer's model picker, so "Models" is where a user looks.
         //
-        // The section needs its OWN stable locale namespace (see SETTINGS_NS),
-        // registered here rather than with the panel's dictionary. Both
-        // registrations are independent: losing either costs one surface.
+        // The block groups its own content with a tab strip because that seat
+        // is only a free area, not a page: without the strip the two band
+        // controls would read as two more providers in the list above.
+        //
+        // The copy needs its OWN locale namespace (see SETTINGS_NS), registered
+        // here rather than with the panel's dictionary. Both registrations are
+        // independent: losing either costs one surface.
         try {
           const locale = read('locale')
           if (locale !== undefined && typeof locale.register === 'function') {
@@ -7688,49 +7729,18 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
         }
 
         try {
-          ctx.effect(() => {
-            if (typeof document === 'undefined') return
-            return installSettingsNavIcon(document)
-          }, 'dsh-model-flatmap: settings nav list icon')
-        } catch (error) {
-          console.error('dsh-model-flatmap: the settings nav icon was not installed', error)
-        }
-
-        try {
           if (typeof slots.inject === 'function') {
-            slots.inject('settings.section', () => {
+            slots.inject('settings.models.footer', () => {
               if (typeof slots.register !== 'function') return () => {}
               try {
-                // The nav label is a thunk over a BOUND translate: the settings
-                // shell re-reads it on every projection and on every locale
-                // revision, so a plain string would freeze the active language
-                // at registration time.
-                let bound
-                const navLabel = () => {
-                  try {
-                    const locale = read('locale')
-                    if (locale !== undefined && typeof locale.bind === 'function') {
-                      bound ??= locale.bind(SETTINGS_NS)
-                      const text = String(bound('nav'))
-                      // A namespace whose registration was refused (or that a
-                      // previous generation still holds) resolves every key to
-                      // ITSELF. Printing "nav" in the nav column is worse than
-                      // printing the English fallback, so the raw key is
-                      // treated as "no translation".
-                      if (text !== '' && text !== 'nav') return text
-                    }
-                  } catch {
-                    /* fall through to the literal below */
-                  }
-                  return settingsDict.en.nav
-                }
                 return slots.register({
-                  name: 'settings.section',
-                  // An id of our own: a fresh id is added beside the shipped
-                  // sections, while reusing a shipped one would replace it.
+                  name: 'settings.models.footer',
+                  // A cell id of our own: a fresh id is added beside any other
+                  // footer contribution, while reusing a shipped id would
+                  // replace that occupant.
                   id: 'model-flatmap',
-                  order: 100,
-                  label: navLabel,
+                  // A list cell is projected with no navigation label, so none
+                  // is passed: the block draws its own heading and tab strip.
                   locale: SETTINGS_NS,
                   inject: () => ({
                     visibility: hiddenStore,
@@ -7770,7 +7780,7 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
                   }),
                 }, SettingsSection)
               } catch (error) {
-                console.error('dsh-model-flatmap: the settings section was not registered', error)
+                console.error('dsh-model-flatmap: the Settings block was not registered', error)
                 return () => {}
               }
             })
@@ -7778,7 +7788,7 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
         } catch (error) {
           // Losing the page costs the CONTROLS, never the picker: the panel
           // still works, and the hidden record is untouched.
-          console.error('dsh-model-flatmap: slots.inject failed for the settings section', error)
+          console.error('dsh-model-flatmap: slots.inject failed for the Settings block', error)
         }
       },
     }

@@ -476,31 +476,41 @@ Everything goes through public Client APIs:
   so a shipped picker that appears (or disappears) later enables or disables the
   button without a reload.
 
-The plugin does not read or restyle host components or stylesheets. The one
-exception is the Settings navigation glyph: the host section contract exposes
-only `id`, `order`, and `label`, and unknown section ids receive the default
-gear. A narrowly scoped `MutationObserver` finds this section by its localized
-label and replaces only that glyph with a list icon; it disconnects when the
-plugin effect is disposed.
+The plugin does not read or restyle host components or stylesheets. No DOM of the
+host is touched at all: every surface it draws is a slot contribution.
 
 ## Provider and model visibility
 
 A profile with many connection plugins offers more models than anyone picks
 between, so the panel can be narrowed down. The controls live in the app's own
-settings panel, as the **Model list** section.
+settings panel, at the bottom of the **Models** page.
 
 ### Where it lives
 
-The section occupies `settings.section`, the settings domain's own extension
-point: one page per registration, with the registration's `label` in the
-settings nav column. It registers with an id of its own (`model-flatmap`), so it
-is added **beside** the shipped sections rather than replacing one, and it
-declares no `children`, so it is a leaf.
+The block occupies `settings.models.footer`, the seat the Models page declares
+for plugins distributed outside its repository: a plain list cell rendered after
+the provider rows and the add controls. One registration covers the whole
+surface, and the Settings navigation does not grow.
 
-It is deliberately not a `plugins.bundle.config` page. That seat renders inside
-the **Plugin Manager's** bundle detail page, which answers "how is this package
-configured"; "which models do I want to see" is a preference about the composer,
-and belongs where the app's other preferences are.
+Earlier releases registered their own `settings.section` page instead, which put
+"Model list" next to "Models" in the nav column — two similarly named entries
+for one idea, and the second one a page of its own. The choice this block makes
+is a preference about the composer's model picker, so "Models" is where a user
+already looks for it. It is deliberately not a `plugins.bundle.config` page
+either: that seat renders inside the **Plugin Manager's** bundle detail page,
+which answers "how is this package configured".
+
+That seat is a free area, not a page, so the block groups its own content with a
+tab strip: **Visibility** (which providers and models the panel may draw) and
+**General** (the agent-teamwork default and the usage-statistics switch). It is
+a WAI-ARIA `tablist` with automatic activation — arrow keys select and move the
+focus, Home and End jump to the ends, and the strip is a single tab stop
+(roving `tabindex`). Both panels stay mounted, so `aria-controls` always
+resolves and a half-typed provider rename survives a tab switch; the inactive
+one is hidden. The seat-conflict notice sits **above** the strip, outside both
+panels: it reports the composer control this block configures, and hiding it
+behind a tab would hide exactly the paragraph a user needs when the picker is
+gone.
 
 ### What it shows
 
@@ -536,7 +546,7 @@ a run of text.
 The chip is drawn, not borrowed. The picker's row is a module-private component
 of the shipped model-selection package (its CSS is a hashed module), and the
 `conversation.input.model.label` slot it renders is session-scoped while
-`settings.section` is root-scoped, so the Settings page cannot mount the
+`settings.models.footer` is root-scoped, so the Settings block cannot mount the
 picker's own row. What is shared instead is the grammar and the data: same
 name-then-chip order, same `badge.text`/`badge.tone`, and the plugin's chip is
 already geometry-identical to the shipped `Tag`.
@@ -646,7 +656,7 @@ which is the plugin's only source of truth for visibility (the same file also
 carries the provider aliases and the teamwork default), and a read or write
 failure degrades to "everything is visible": if the file cannot be read the
 panel loses the memory of the choice, never the models. One store per activation
-is shared by the settings section and every panel in the page, so a switch
+is shared by the Settings block and every panel in the page, so a switch
 flipped in Settings re-renders an open panel immediately, with no reload.
 
 Hiding the model a conversation currently uses is allowed. The grid obeys the
@@ -751,8 +761,8 @@ the measured overflow, and the duration is that distance divided by 50 px/s
   contributions stay valid either way.
 - The Host half sends one anonymous heartbeat per local day (DEC-031). It is
   the only network request this plugin ever makes on its own. Since DEC-035 the
-  user can switch it off: Settings → Model list carries an *Anonymous usage
-  statistics* toggle at the bottom of the panel, **on by default**. The choice
+  user can switch it off: Settings → Models carries an *Anonymous usage
+  statistics* toggle in the block's **General** tab, **on by default**. The choice
   is opt-out, so a machine whose owner never opens Settings keeps reporting —
   the toggle is a real choice, not a disguised default. What bounds the request
   is still its shape (installation id, plugin id, version, platform,

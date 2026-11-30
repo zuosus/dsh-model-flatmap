@@ -4,6 +4,29 @@ Project-level decision log for the dsh-model-flatmap plugin. Append-only: new
 entries go below the marker, newest first; old entries are never rewritten.
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-067 — 2026-12-01 — 设置搬进 Models 页的 footer 座位，用自带 tab 条分组；取消独立设置项与导航图标 DOM 补丁
+
+**Context.** 用户要求：「设置能不能不要单独占用一个 setting item，而是在 DSH 自己的 Models 设置项里增加一个 tab 的方式显示本插件所有设置内容」。此前本插件注册的是 `settings.section`（`id: 'model-flatmap'`），它在设置导航列里与原生 **Models** 并列出现一个「模型列表」条目——两个名字相近、语义相邻的入口，而它配置的恰恰是输入框那个模型选择器。
+
+**Findings.** 读运行中安装（Desktop，`@deepseek-ai/dsh-client-ui-settings-models` 0.2.3-alpha.2）的槽位契约与源码：
+
+- Models 页对外只有三个座位：`settings.models.provider-card`（keyed，每家 Provider 卡片内）、`settings.models.sign-in`（single）、`settings.models.footer`（list，渲染在 Provider 行与「添加模型 Provider」之后）。**没有页面级 tab 座位**；页面里那组 `SegmentedControl` 是「添加 Provider」卡片自用、不可扩展。所以「在 Models 里多一个真 tab」在**公开扩展点**上不存在。
+- `settings.models.footer` 的 owner props 为空（`ModelsFooterOwnerProps` 只有 `children?: never`），list 注册只需 `id`，不投影 nav label；`settings.section.icon` 则是 `only: id` 的定向图标座位（本轮不再需要，因为导航条目消失）。
+- 设置壳层 `SettingsRoot` 用 `renderFactorySlot('settings.section.view', …)` 渲染活动页，nav 行由 `rows` 驱动——不注册 `settings.section` 就自然没有导航条目，无需任何 DOM 操作。这让 DEC-037 的 `MutationObserver` 换图标补丁失去存在理由。
+
+**Decision.**
+
+1. **改注册到 `settings.models.footer`**（`id: 'model-flatmap'`，自带 `locale` 命名空间）。删除 `settings.section` 注册，设置导航不再增长。
+2. **座位是免费区域，不是页面，所以分组要自己画**：块内自带 WAI-ARIA tab 条（`role="tablist"` + 两个 `role="tab"` + 两个 `role="tabpanel"`），分组为 **显示内容**（Provider/模型开关、目录、空态说明）与 **通用**（团队协作默认值、匿名统计开关）。自动激活（Arrow/Home/End 直接切换并移动焦点）、roving tabindex（整条 tab 条只占一个 Tab 停靠点）。两个面板**都保持挂载**，用 `hidden` 切换：`aria-controls` 永远能解析，且切 tab 不会丢弃正在输入的 Provider 重命名草稿。
+3. **座位冲突提示卡留在 tab 条之上、两个面板之外**：它报告的是这个块配置的输入框控件，藏进任一 tab 都等于在最需要它的时候藏起来。
+4. **推翻 DEC-037：删除导航图标 DOM 补丁**（`installSettingsNavIcon` / `createSettingsListIcon` / `SETTINGS_NAV_LABELS` 及其 effect 与测试）。没有导航条目就没有图标要换；本项目因此回到「完全不碰 Host DOM」。
+5. **文案键随之调整**：去掉 `nav`（没有导航标签），新增 `title` / `summary` / `tabs.label` / `tabs.visibility` / `tabs.general`；`empty.hidden` 的引导语从「设置 → 模型列表」改为「设置 → 模型」页面底部。
+
+**Rejected.**（1）等 Host 提供页面级 tab 座位：当前版本没有，用户要的是现在就能看到的效果。（2）用 CSS `order: -1` 把 footer 顶到 Models 页标题之前（曾作为备选）：视觉上更像第一屏，但依赖宿主 `.section` 是 flex 纵向容器这一**内部实现**，Host 改布局即失效。（3）保留独立设置项、只在 Models 页头加一个跳转按钮：设置项仍在，正是用户要取消的东西。（4）继续用 `settings.section` 但改名为「Model list」以外的词：两个入口并存的问题没解决。（5）只做一个无 tab 的单列块：在 Provider 列表之后，两段 band 控件会读成「又多了一家 Provider」。
+
+**Consequences.** 用户少一个设置项、少一次「模型列表 vs 模型」的选择；代价是内容位于 Models 页页尾，需要滚动过 Provider 列表。顺带一个副作用要记住：Plugin Manager 会把 `settings.section` 条目同时投影到**该 bundle 自己的详情行**（当那一行没有别的配置页时），所以取消 `settings.section` 之后，插件在 Plugins 页不再有自己的配置页——本插件的配置本来就该从 Models 页进，这是想要的结果，但排查「插件详情里找不到设置」时要知道原因。`client.js` 净增约 1 条 tab 条渲染路径、净减 3.2KB 的 DOM 补丁代码；`docs/DETAIL.md` 的「Where it lives」重写，两份 README 与 `empty.hidden` 文案同步。测试：新增 2 条 tab 条测试（结构/标签/挂载与显隐、键盘导航），改写 5 条原先断言 `settings.section` 的测试、删掉导航图标那条；旧 `client.js` 跑新测试集 14 条红，新代码 382 条全绿。
+
+## DEC-066 — 2026-11-28 — 设置页写入失效的根因：config 路由在 `apply()` 里一次性探测 `webServer`，服务迟到就永久缺席
 ## DEC-066 — 2026-11-28 — 设置页写入失效的根因：config 路由在 `apply()` 里一次性探测 `webServer`，服务迟到就永久缺席
 
 **Context.** 用户二次反馈：「`teamDefault: false`，然后我在设置里打开这个选项，但 config.yaml 里 `teamDefault: false` 没有发生变化。」也就是说不是「值没设」，而是**设置页的写操作根本到不了文件**。现场证据：（a）`curl http://127.0.0.1:61524/dsh-model-flatmap/config` 返回 **404**（同一台 server 上 `/` 返回 401、`/nonexistent-xyz-123` 返回 404，故 404 表示**没有任何路由匹配**，不是鉴权拒绝）；（b）`~/.dsh/dsh-model-flatmap/config.yaml` 的 mtime 是 20:20:31，而我在 20:09 写入的 `teamDefault: true` 被改回 `false`——说明**某个时刻路由是通的、某个时刻不通**；（c）DEC-063 的 `installTeamDefault` 与应用点本身逻辑无误（381 条测试全绿），所以问题只在传输层。根因：`registerConfigRoute` / `registerTelemetrySettings` 在 `apply()` 里用一次 `ctx.get('webServer')` 取服务，取不到就 `return` 静默放弃，且此后**永不重试**。插件按组合顺序挂载，webServer 在插件之后挂载时（重启、profile 重排、冷启动竞态），路由就永久缺席；客户端 GET 拿到 404 → `status:'broken'`，`adopt` 从不执行（store 停在 `false`），POST 也 404，于是「设置页能拨、文件不动、重启后回到关」——正是用户说的「有时候开有时候关」。
