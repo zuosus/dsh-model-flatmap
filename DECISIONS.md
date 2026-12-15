@@ -4,6 +4,18 @@ Project-level decision log for the dsh-model-flatmap plugin. Append-only: new
 entries go below the marker, newest first; old entries are never rewritten.
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## DEC-068 — 2026-12-16 — 设置页模型目录改用 `remote.models.catalog()`，兼容旧 `remote.session.modelCatalog()`
+
+**Context.** 用户报告：设置 → 模型页里本插件的设置块始终显示「模型目录尚未加载。打开一次模型面板后再回来查看。」，功能无法完整呈现。该块的 Provider/模型开关全靠目录数据；目录读不到，整块只剩一条空态。
+
+**Findings.** 读运行安装的 DSH 文档与源码：`@deepseek-ai/dsh-api-settings-controller` 的升级指南明确写着模型目录已从 Session 命名空间迁到 `models` 命名空间——`remote.session.modelCatalog()` → `remote.models.catalog()`，动作名 `session/catalog` → `models/catalog`。运行时源码里 `ModelCatalogDirectory.load()` 调用的是 `ctx.remote.models.catalog()`，返回 `{ok, value:{groups}}`；`session.modelCatalog` 只剩升级说明里的字符串，没有可用服务。本插件设置页的 `createCatalogStore` 只读 `remote.session`，从来没调过新 API，于是 `status:'unavailable'` 永久成立。另查 guarded client context：`ctx.get(fullName)` 不要求该名字出现在 `inject`（只有 `ctx.remote.models` 这种属性访问才要求），因此目录服务不应加入顶层 `inject`——那是硬依赖，会让没有 `remote.models` 的旧 Host 上整个插件不加载。
+
+**Decision.** `createCatalogStore.load()` 改为：先 `deps.read('remote.models')` 取 `catalog()`，没有则回退 `deps.read('remote.session')` 取 `modelCatalog()`；两者都没有才 `unavailable`。两条路共用同一套 envelope 解包、`force` 失效与 in-flight 合并。`inject` 保持原样（不声明目录命名空间），靠 `ctx.get` 的免声明读取避免旧 Host 回归。
+
+**Rejected.**（1）把 `remote.models`/`remote.session` 加进顶层 `inject`：会让缺少新命名空间的旧 Host 直接不加载插件，代价远大于收益。（2）只替换为新 API、不保留旧回退：会丢掉仍跑旧 DSH 的用户。（3）让设置页复用 composer 的 `modelDirectories.directoryFor(sessionId)`：设置页没有 Session，而目录本身是 Host 代际级、非 Session 数据。
+
+**Consequences.** 新 DSH 上设置页能列出 Provider/模型，空态消失；旧 DSH 走回退路径，行为不变。测试新增 1 条（新 API 加载、旧 API 回退、两者同在优先新 API），并同步 plan.test.mjs 的 inject 断言说明；383 条全绿。
+
 ## DEC-067 — 2026-12-01 — 设置搬进 Models 页的 footer 座位，用自带 tab 条分组；取消独立设置项与导航图标 DOM 补丁
 
 **Context.** 用户要求：「设置能不能不要单独占用一个 setting item，而是在 DSH 自己的 Models 设置项里增加一个 tab 的方式显示本插件所有设置内容」。此前本插件注册的是 `settings.section`（`id: 'model-flatmap'`），它在设置导航列里与原生 **Models** 并列出现一个「模型列表」条目——两个名字相近、语义相邻的入口，而它配置的恰恰是输入框那个模型选择器。

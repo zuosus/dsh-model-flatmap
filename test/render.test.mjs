@@ -4557,7 +4557,54 @@ test('a renamed provider strips the catalog spelling, never the user’s alias',
     '3.5 Pro Sonnet')
 })
 
-test('the catalogue store unwraps the Remote envelope and degrades on failure', async () => {
+test('the catalogue store reads the models Remote namespace, with a legacy fallback', async () => {
+  // The running Host migrated the model catalog from the Session namespace to
+  // the settings controller's `models` namespace. The settings page read only
+  // `remote.session.modelCatalog()`, so on a current Host the service is
+  // absent and the section is pinned to the empty state forever.
+  const { createCatalogStore } = bundle.__test
+  const groups = [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }]
+
+  // New Host: `remote.models.catalog()` is the current API.
+  const modern = createCatalogStore({
+    read: name => (name === 'remote.models'
+      ? { catalog: async () => ({ ok: true, value: { groups } }) }
+      : undefined),
+  })
+  await modern.load()
+  assert.equal(modern.getSnapshot().status, 'ready', 'the models namespace loads the catalogue')
+  assert.deepEqual(modern.getSnapshot().groups, groups)
+
+  // Old Host: the legacy session API must keep working.
+  const legacy = createCatalogStore({
+    read: name => (name === 'remote.session'
+      ? { modelCatalog: async () => ({ ok: true, value: { groups } }) }
+      : undefined),
+  })
+  await legacy.load()
+  assert.equal(legacy.getSnapshot().status, 'ready', 'the legacy session API still loads')
+
+  // Both present: prefer the current API so a Host that still exposes the
+  // legacy alias does not keep us on the deprecated call.
+  let modernCalls = 0
+  let legacyCalls = 0
+  const both = createCatalogStore({
+    read: name => {
+      if (name === 'remote.models') {
+        return { catalog: async () => { modernCalls += 1; return { ok: true, value: { groups } } } }
+      }
+      if (name === 'remote.session') {
+        return { modelCatalog: async () => { legacyCalls += 1; return { ok: true, value: { groups } } } }
+      }
+      return undefined
+    },
+  })
+  await both.load()
+  assert.equal(modernCalls, 1, 'the current models API is used')
+  assert.equal(legacyCalls, 0, 'the legacy alias is not called when the current one works')
+})
+
+  test('the catalogue store unwraps the Remote envelope and degrades on failure', async () => {
   const { createCatalogStore } = bundle.__test
   const groups = [{ id: 'p', name: 'P', models: [{ id: 'm', name: 'M' }] }]
 

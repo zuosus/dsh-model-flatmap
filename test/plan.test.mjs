@@ -331,9 +331,11 @@ test('the bundle factory materializes with the plugin face', () => {
   // authorises reading the Host's teamwork namespace; without them the
   // teamwork switch silently never renders. `sessions` is declared so the seat
   // can read the Session's durable event feed, which is where a model call's
-  // insufficient-balance failure is recorded.
+  // insufficient-balance failure is recorded. The catalogue namespaces are
+  // read through `ctx.get`, which needs no declaration, so they stay absent.
   assert.deepEqual(bundle.inject, ['slots', 'locale', 'remote', 'remote.agentTeams', 'sessions'])
 })
+
 
 // ---------------------------------------------------------------------------
 // Model-name marquee geometry (DEC-021).

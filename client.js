@@ -5890,11 +5890,24 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
     // The section lives in the Settings panel, which has no Session, so it
     // cannot use `modelDirectories.directoryFor(sessionId)` the way the
     // composer seat does. The Host's catalog is not Session-scoped though:
-    // `remote.session.modelCatalog()` answers one catalog per Host generation
-    // and every Session selector folds it. Reading it directly is therefore the
-    // same data the panel draws, without inventing a Session.
+    // every Session selector folds the same Host-generation catalog, so
+    // reading it directly draws the same data the panel does, without
+    // inventing a Session.
+    //
+    // WHICH API: the running Host migrated the catalog from the Session
+    // namespace to the settings controller's `models` namespace —
+    // `remote.session.modelCatalog()` became `remote.models.catalog()`. Only
+    // the old call was ever used here, so on a current Host the service is
+    // absent and the section is pinned to "catalogue not loaded" forever.
+    // The face reads `remote.models.catalog()` first and falls back to the
+    // legacy `remote.session.modelCatalog()` for older Hosts. Both resolve
+    // through `ctx.get(fullName)`, which the guarded client context permits
+    // without a declaration (only property access like `ctx.remote.models`
+    // needs one). They are deliberately absent from `inject` so an older Host
+    // without `remote.models` still loads the plugin and uses the fallback.
     //
     // Two rules keep this face from ever costing the Settings page:
+
     //
     // 1. **Resolved lazily, through `ctx.get`.** The namespace service may
     //    still be mounting when this store is built, and `ctx.get` returns
@@ -5904,7 +5917,8 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
     //    reject. Neither is an error the user can act on here, so the section
     //    says the catalogue has not loaded rather than showing a failure.
     // ---------------------------------------------------------------------
-    const CATALOG_EMPTY = { status: 'idle', groups: [], error: null }
+    const CATALOG_EMPTY
+ = { status: 'idle', groups: [], error: null }
 
     /**
      * Build the catalogue store shared by the Settings section.
@@ -5949,21 +5963,33 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
           // what re-entry calls.
           if (options.force !== true && snapshot.status === 'ready') return Promise.resolve()
           if (inflight !== undefined) return inflight
-          const service = (() => {
+          // Resolve the NEW `remote.models.catalog()` first; fall back to the
+          // legacy `remote.session.modelCatalog()` on older Hosts. A service
+          // that exists but lacks the expected method is skipped so an older
+          // Host with only one of the two still loads.
+          const readService = name => {
             try {
-              return typeof deps.read === 'function' ? deps.read('remote.session') : undefined
+              return typeof deps.read === 'function' ? deps.read(name) : undefined
             } catch {
               return undefined
             }
-          })()
-          if (service === undefined || typeof service.modelCatalog !== 'function') {
+          }
+          const modern = readService('remote.models')
+          const legacy = readService('remote.session')
+          const ask = modern && typeof modern.catalog === 'function'
+            ? () => modern.catalog()
+            : (legacy && typeof legacy.modelCatalog === 'function'
+              ? () => legacy.modelCatalog()
+              : undefined)
+          if (ask === undefined) {
             publish({ status: 'unavailable', groups: [], error: null })
             return Promise.resolve()
           }
           publish({ status: 'loading', groups: snapshot.groups, error: null })
           inflight = Promise.resolve()
-            .then(() => service.modelCatalog())
+            .then(ask)
             .then(result => {
+
               // The envelope is `RemoteResult<ModelCatalog>`, never the
               // catalog itself: unwrapping it twice would read `.groups` off
               // `undefined` and blank the page.
@@ -6831,7 +6857,15 @@ html[data-ds-dark-theme] .dshmf-footer { border-top-color: #6B7280; }
       // context unless both names are declared here, and a swallowed refusal
       // used to leave `teamAvailable` permanently false — i.e. the host's
       // teamwork switch never rendered at all.
-      inject: ['slots', 'locale', 'remote', 'remote.agentTeams', 'sessions'],
+      //
+      // The catalogue namespaces (`remote.models` / `remote.session`) are read
+      // through `ctx.get(fullName)`, NOT property access, and the guarded
+      // context permits `ctx.get` of any mounted service without a declaration.
+      // They are deliberately NOT added to this list: `inject` is a hard
+      // dependency that would stop the whole plugin on older Hosts that lack
+      // `remote.models`, while the catalogue read already degrades on its own.
+      inject:
+ ['slots', 'locale', 'remote', 'remote.agentTeams', 'sessions'],
       // Pure layout and grouping derivations plus the component itself,
       // exposed for `node --test` so grouping, filtering and the column
       // algorithm are pinned without a browser. The shell never reads this key.

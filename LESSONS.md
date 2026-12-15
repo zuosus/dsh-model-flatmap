@@ -4,6 +4,16 @@ Project-level lessons log for the dsh-model-flatmap plugin. Append-only: new
 entries go below the marker, newest first; old entries are never rewritten.
 
 <!-- APPEND-ONLY LOG: 新条目插入到此行之后 -->
+## LES-054 — 2026-12-16 — 「功能读不到数据」先查 API 是否被宿主迁移，别只盯调用路径
+
+用户说设置页一直显示「模型目录尚未加载」，第一反应是检查 store、事件订阅、重试逻辑——那些都写得很完整，测试也全绿。真正的根因在最上游：宿主已经把模型目录从 `remote.session.modelCatalog()` 迁到 `remote.models.catalog()`，插件从头到尾没调过新 API。一个只在旧 API 上成立的 `status:'unavailable'`，被包装成「暂时没加载」的空态，看起来人畜无害，实际让整块设置永久失效。
+
+三条自查：
+
+1. **长期停留在「加载中/未加载」的状态，先怀疑数据源契约变了**：去读当前安装宿主的源码与文档里这个数据源的真实契约（本次是 `@deepseek-ai/dsh-api-settings-controller` 的升级指南与 `ModelCatalogDirectory.load()`），确认方法名和返回 envelope，再回头核对自己的调用。测试桩里永远现成的旧 API，会把这种迁移藏得严严实实——和 LES-052 的「服务永远现成」是同一类隐身衣。
+2. **`ctx.get(name)` 与属性访问是两种权限**：guarded client context 里 `ctx.get(fullName)` 读任何已挂载服务都不需要声明，只有 `ctx.remote.models` 这种属性访问才要求名字在 `inject` 里。把可选命名空间塞进顶层 `inject` 不是「更稳」，而是硬依赖：没有该服务的旧 Host 会直接不加载插件。新 API 优先、旧 API 回退、两端都不加入 `inject` 才是既修新宿主又不伤旧宿主的形状。
+3. **迁移要双向兼容，不要单替换**：只换到新 API 会丢掉旧 Host；保留旧回退又要用「方法是否存在」来选路，而不是「服务是否存在」。一个 host 可能只暴露其中一个，也可能两个都有（此时优先新的）。
+
 ## LES-053 — 2026-12-01 — 用户说的「加一个 tab」，先去看宿主座位契约里到底有没有这个能力
 
 用户要求「把插件设置搬进 Models 设置项里，用 tab 显示」。直觉答案是「Models 页有 tab 组件，加一个就行」——但**那组 SegmentedControl 是「添加 Provider」卡片私有的**，页面级 tab 座位在 `@deepseek-ai/dsh-client-ui-settings-models` 的槽位契约里根本不存在（对外只有 `provider-card` / `sign-in` / `footer` 三个）。如果照着直觉写，会得到一个「看起来在 Models 页里、实际是另一个页面」的东西，或者去改宿主 DOM。
